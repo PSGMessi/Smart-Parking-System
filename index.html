@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Parking Guidance System</title>
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box}
+        body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0f1729;min-height:100vh;color:#fff;padding:15px}
+        .container{max-width:700px;margin:0 auto}
+        .header{text-align:center;padding:10px 0 12px}
+        .header h1{font-size:20px;background:linear-gradient(90deg,#00d2ff,#3a7bd5);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+        .header p{color:#888;font-size:11px;margin-top:3px}
+        .live-dot{width:7px;height:7px;background:#4ade80;border-radius:50%;display:inline-block;animation:bl 1.5s infinite}
+        @keyframes bl{0%,100%{opacity:1}50%{opacity:.3}}
+        .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+        .stat{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:10px;text-align:center}
+        .stat .v{font-size:26px;font-weight:bold}.stat .l{font-size:9px;color:#888;text-transform:uppercase;margin-top:2px}
+        .s-a .v{color:#4ade80}.s-o .v{color:#f87171}.s-r .v{color:#60a5fa}
+
+        .map-wrap{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:15px;margin-bottom:12px}
+        .map-title{font-size:13px;font-weight:600;margin-bottom:8px}
+
+        /* The parking lot SVG-like layout */
+        .lot{position:relative;width:100%;height:380px;background:#0a0f1a;border-radius:8px;overflow:hidden}
+
+        /* Slots */
+        .pk{position:absolute;width:70px;height:55px;border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:600;font-size:12px;transition:.3s}
+        .pk.empty{background:rgba(74,222,128,.1);border:2px solid #4ade80;color:#4ade80}
+        .pk.occupied{background:rgba(248,113,113,.1);border:2px solid #f87171;color:#f87171}
+        .pk.best{background:rgba(96,165,250,.1);border:2px solid #60a5fa;color:#60a5fa;animation:pu 2s infinite}
+        @keyframes pu{0%,100%{box-shadow:0 0 0 0 rgba(96,165,250,.3)}50%{box-shadow:0 0 0 6px rgba(96,165,250,0)}}
+        .pk .n{font-size:16px;font-weight:700}.pk .s{font-size:8px;margin-top:1px}
+        .pk .badge{position:absolute;top:-5px;right:-5px;background:#60a5fa;color:#fff;font-size:7px;padding:1px 4px;border-radius:6px}
+
+        /* Roads */
+        .road-h{position:absolute;height:40px;background:rgba(255,255,255,.02);border-top:1px dashed rgba(255,255,255,.12);border-bottom:1px dashed rgba(255,255,255,.12)}
+        .road-v{position:absolute;width:40px;background:rgba(255,255,255,.02);border-left:1px dashed rgba(255,255,255,.12);border-right:1px dashed rgba(255,255,255,.12)}
+
+        .entrance-mark{position:absolute;background:#f59e0b;color:#000;font-size:8px;font-weight:700;padding:2px 8px;border-radius:3px}
+
+        /* Nav canvas */
+        #nc{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:5}
+
+        .legend{display:flex;gap:12px;justify-content:center;margin-top:8px;font-size:9px;color:#888}
+        .ld{width:9px;height:9px;border-radius:2px;display:inline-block;margin-right:3px}.ld-e{background:#4ade80}.ld-o{background:#f87171}.ld-r{background:#60a5fa}
+
+        .nav-btn{display:block;margin:12px auto;background:linear-gradient(135deg,#3a7bd5,#00d2ff);border:none;color:#fff;padding:11px 25px;border-radius:22px;font-size:14px;font-weight:600;cursor:pointer}
+        .nav-btn:hover{transform:scale(1.03)}.nav-btn:disabled{opacity:.4;cursor:not-allowed}
+
+        .ai-box{background:rgba(96,165,250,.05);border:1px solid rgba(96,165,250,.15);border-radius:8px;padding:10px;margin-bottom:10px}
+        .ai-box h4{color:#60a5fa;font-size:11px;margin-bottom:4px}.ai-box p{color:#999;font-size:10px;line-height:1.4}
+        .info{font-size:9px;color:#444;text-align:center;margin-top:8px}
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h1>🅿️ Smart Parking Guidance System</h1>
+        <p>MAEG5715 | Real-time IoT Parking Monitor</p>
+        <p style="margin-top:4px"><span class="live-dot"></span> <span style="color:#4ade80;font-size:10px">LIVE</span></p>
+    </div>
+    <div class="stats">
+        <div class="stat s-a"><div class="v" id="av">5</div><div class="l">Available</div></div>
+        <div class="stat s-o"><div class="v" id="oc">3</div><div class="l">Occupied</div></div>
+        <div class="stat s-r"><div class="v" id="rt">37%</div><div class="l">Occupancy</div></div>
+    </div>
+    <div class="map-wrap">
+        <div class="map-title">📍 Parking Lot A - Real-time Map</div>
+        <div class="lot" id="lot">
+            <!-- Roads drawn by JS -->
+            <!-- Slots drawn by JS -->
+            <canvas id="nc"></canvas>
+        </div>
+        <div class="legend">
+            <span><span class="ld ld-e"></span>Empty</span>
+            <span><span class="ld ld-o"></span>Occupied</span>
+            <span><span class="ld ld-r"></span>AI Recommended</span>
+        </div>
+    </div>
+    <button class="nav-btn" id="nbtn" onclick="navigate()">🚗 Navigate to Recommended Slot</button>
+    <div class="ai-box">
+        <h4>💡 AI Recommendation (LSTM + Multi-factor)</h4>
+        <p id="aitxt">Predicted occupancy: 55% in 1h. Recommended: <strong>Slot 3</strong> — nearest empty, low congestion zone.</p>
+    </div>
+    <div class="info">ESP32 → MQTT → ThingsBoard Cloud → LSTM Prediction → Navigation</div>
+</div>
+<script>
+// Layout: Row1 | Road1 | Row2 | Road2 | Entrance
+const LOT_W = 670, LOT_H = 380;
+const SW = 65, SH = 50;
+const PAD = 20, GAP = 10, ROAD_W = 36;
+
+const R1_Y = PAD;                          // Row 1 top
+const ROAD1_Y = R1_Y + SH + GAP;          // Upper road top
+const R2_Y = ROAD1_Y + ROAD_W + GAP;      // Row 2 top
+const ROAD2_Y = R2_Y + SH + GAP;          // Lower road top
+
+const ROAD1_CENTER = ROAD1_Y + ROAD_W/2;
+const ROAD2_CENTER = ROAD2_Y + ROAD_W/2;
+
+const totalSlotW = 4 * SW;
+const colGap = (LOT_W - 2*PAD - totalSlotW) / 3;
+function colX(c) { return PAD + c * (SW + colGap); }
+
+const SP = [
+    [colX(0),R1_Y],[colX(1),R1_Y],[colX(2),R1_Y],[colX(3),R1_Y],
+    [colX(0),R2_Y],[colX(1),R2_Y],[colX(2),R2_Y],[colX(3),R2_Y]
+];
+const SC = SP.map(p => ({x:p[0]+SW/2, y:p[1]+SH/2}));
+
+const ENTRANCE = {x: LOT_W/2, y: LOT_H - 8};
+
+let slots = [0, 1, 0, 1, 1, 0, 0, 1]; // initial state
+let recSlot = 2; // recommended slot index
+
+function render() {
+    const lot = document.getElementById('lot');
+    // Clear existing elements (keep canvas)
+    lot.querySelectorAll('.pk,.road-h,.road-v,.entrance-mark').forEach(e=>e.remove());
+
+    // Draw upper horizontal road
+    const rh1 = document.createElement('div');
+    rh1.className = 'road-h';
+    rh1.style.cssText = `top:${ROAD1_Y}px;left:0;width:100%;height:${ROAD_W}px`;
+    lot.appendChild(rh1);
+
+    // Draw lower horizontal road
+    const rh2 = document.createElement('div');
+    rh2.className = 'road-h';
+    rh2.style.cssText = `top:${ROAD2_Y}px;left:0;width:100%;height:${ROAD_W}px`;
+    lot.appendChild(rh2);
+
+    // Draw vertical roads (between columns + left/right edges)
+    const vRoads = [PAD/2];
+    for (let c = 0; c < 3; c++) vRoads.push(colX(c) + SW + colGap/2);
+    vRoads.push(LOT_W - PAD/2);
+    for (const vx of vRoads) {
+        const rv = document.createElement('div');
+        rv.className = 'road-v';
+        rv.style.cssText = `left:${vx-18}px;top:${R1_Y}px;width:${ROAD_W-4}px;height:${ROAD2_Y + ROAD_W - R1_Y}px`;
+        lot.appendChild(rv);
+    }
+
+    // Draw entrance
+    const ent = document.createElement('div');
+    ent.className = 'entrance-mark';
+    ent.style.cssText = `bottom:5px;left:50%;transform:translateX(-50%)`;
+    ent.textContent = '▲ ENTRANCE';
+    lot.appendChild(ent);
+
+    // Draw slots
+    let av=0, oc=0;
+    for (let i = 0; i < 8; i++) {
+        const d = document.createElement('div');
+        let cls = 'pk ';
+        if (slots[i]) { cls += 'occupied'; oc++; }
+        else if (i === recSlot) { cls += 'best'; av++; }
+        else { cls += 'empty'; av++; }
+        d.className = cls;
+        d.style.cssText = `left:${SP[i][0]}px;top:${SP[i][1]}px;width:${SW}px;height:${SH}px`;
+        d.innerHTML = `<div class="n">${i+1}</div><div class="s">${slots[i]?'🚗':'✅'}</div>${i===recSlot&&!slots[i]?'<div class="badge">★BEST</div>':''}`;
+        lot.appendChild(d);
+    }
+    document.getElementById('av').textContent = av;
+    document.getElementById('oc').textContent = oc;
+    document.getElementById('rt').textContent = Math.round(oc/8*100)+'%';
+    document.getElementById('nbtn').textContent = `🚗 Navigate to Slot ${recSlot+1}`;
+}
+
+// Navigation animation
+function navigate() {
+    const btn = document.getElementById('nbtn');
+    btn.disabled = true;
+    btn.textContent = '🚗 Navigating...';
+
+    const canvas = document.getElementById('nc');
+    const lot = document.getElementById('lot');
+    canvas.width = lot.offsetWidth;
+    canvas.height = lot.offsetHeight;
+    const ctx = canvas.getContext('2d');
+    const scaleX = canvas.width / LOT_W;
+    const scaleY = canvas.height / LOT_H;
+
+    function s(p) { return {x: p.x*scaleX, y: p.y*scaleY}; }
+
+    const target = SC[recSlot];
+
+    // Build path waypoints
+    let path = [];
+    // Start at entrance
+    path.push(s({x: LOT_W/2, y: LOT_H - 10}));
+
+    if (recSlot < 4) {
+        // Target is in Row 1 (above upper road)
+        // entrance → lower road → upper road → target column → up into slot
+        path.push(s({x: LOT_W/2, y: ROAD2_CENTER}));
+        path.push(s({x: LOT_W/2, y: ROAD1_CENTER}));
+        path.push(s({x: target.x, y: ROAD1_CENTER}));
+        path.push(s({x: target.x, y: R1_Y + SH + 3}));
+    } else {
+        // Target is in Row 2 (between upper and lower roads)
+        // entrance → lower road → move to target column → up into slot
+        path.push(s({x: LOT_W/2, y: ROAD2_CENTER}));
+        path.push(s({x: target.x, y: ROAD2_CENTER}));
+        path.push(s({x: target.x, y: R2_Y + SH - 3}));
+    }
+
+    // Animate
+    let seg = 0, prog = 0;
+    const speed = 0.025;
+    let trail = [];
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Trail line
+        if (trail.length > 1) {
+            ctx.strokeStyle = 'rgba(96,165,250,0.6)';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([6,4]);
+            ctx.beginPath();
+            ctx.moveTo(trail[0].x, trail[0].y);
+            trail.forEach(p => ctx.lineTo(p.x, p.y));
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+
+        if (seg >= path.length - 1) {
+            // Arrived
+            const p = path[path.length-1];
+            drawCar(ctx, p.x, p.y);
+            btn.textContent = '✅ Arrived at Slot '+(recSlot+1)+'!';
+            btn.style.background = 'linear-gradient(135deg,#10b981,#4ade80)';
+            setTimeout(()=>{ctx.clearRect(0,0,canvas.width,canvas.height);btn.disabled=false;btn.textContent='🚗 Navigate to Slot '+(recSlot+1);btn.style.background='';},3500);
+            return;
+        }
+
+        const a = path[seg], b = path[seg+1];
+        const x = a.x + (b.x-a.x)*prog;
+        const y = a.y + (b.y-a.y)*prog;
+        trail.push({x,y});
+        drawCar(ctx, x, y);
+
+        prog += speed;
+        if (prog >= 1) { prog = 0; seg++; }
+        requestAnimationFrame(draw);
+    }
+
+    function drawCar(ctx, x, y) {
+        ctx.save();
+        ctx.shadowColor = '#60a5fa';
+        ctx.shadowBlur = 8;
+        ctx.fillStyle = '#60a5fa';
+        ctx.beginPath();
+        ctx.arc(x, y, 10, 0, Math.PI*2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.font = '10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🚗', x, y);
+        ctx.restore();
+    }
+
+    trail = [];
+    draw();
+}
+
+// Simulate changes
+function sim() {
+    // Every slot: 50% stay, 50% flip
+    for (let i = 0; i < 8; i++) {
+        if (Math.random() < 0.5) slots[i] = slots[i] ? 0 : 1;
+    }
+    // Smart recommendation algorithm
+    recSlot = findBestSlot();
+    render();
+    const occ = slots.filter(s=>s).length;
+    document.getElementById('aitxt').innerHTML = 
+        `Predicted: occupancy → <strong>${Math.min(95,Math.round(occ/8*100)+15)}%</strong> in 1h. Recommended: <strong>Slot ${recSlot+1}</strong> — Score: ${getSlotScore(recSlot).toFixed(2)}/1.00 (nearest to entrance + low congestion).`;
+}
+
+// ==================== AI Recommendation Algorithm ====================
+// Distance from each slot to entrance (entrance is between slot6&7, bottom center)
+// Lower distance = better. Values are approximate Manhattan distances.
+const DIST_TO_ENTRANCE = [
+    5.0, 3.5, 3.5, 5.0,   // Row 1: slot 1,2,3,4 (far, need upper road)
+    3.0, 1.5, 1.5, 3.0    // Row 2: slot 5,6,7,8 (close to entrance)
+];
+const MAX_DIST = 5.0;
+
+function getSlotScore(idx) {
+    if (slots[idx] === 1) return -1; // occupied, not available
+    
+    // Factor 1: Distance to entrance (50% weight) — closer = higher score
+    const distScore = 1.0 - (DIST_TO_ENTRANCE[idx] / MAX_DIST);
+    
+    // Factor 2: Surrounding congestion (30% weight) — fewer neighbors occupied = better
+    let neighbors = 0, occNeighbors = 0;
+    if (idx > 0) { neighbors++; if (slots[idx-1]) occNeighbors++; }
+    if (idx < 7) { neighbors++; if (slots[idx+1]) occNeighbors++; }
+    if (idx >= 4) { neighbors++; if (slots[idx-4]) occNeighbors++; } // above
+    if (idx < 4) { neighbors++; if (slots[idx+4]) occNeighbors++; } // below
+    const congestionScore = neighbors > 0 ? 1.0 - (occNeighbors / neighbors) : 1.0;
+    
+    // Factor 3: Aisle accessibility (20% weight) — middle slots easier to enter
+    const colIdx = idx % 4; // 0,1,2,3
+    const accessScore = colIdx === 1 || colIdx === 2 ? 1.0 : 0.6; // middle columns better
+    
+    // Weighted total
+    return 0.50 * distScore + 0.30 * congestionScore + 0.20 * accessScore;
+}
+
+function findBestSlot() {
+    let bestIdx = 0, bestScore = -1;
+    for (let i = 0; i < 8; i++) {
+        const score = getSlotScore(i);
+        if (score > bestScore) { bestScore = score; bestIdx = i; }
+    }
+    return bestIdx;
+}
+
+window.onload = function() { recSlot = findBestSlot(); render(); setInterval(sim, 5000); };
+</script>
+</body>
+</html>
